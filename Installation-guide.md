@@ -25,7 +25,7 @@ As a good practice, always map de settings and db folders to your host, so you c
 
 docker_compose.yml example file
 
-
+```
 services:
   sweetmoney_finance:
     container_name: sweetmoney
@@ -53,7 +53,7 @@ services:
 
     # Restart in case of failure
     restart: always
-
+```
 
 
 * Volume configuration
