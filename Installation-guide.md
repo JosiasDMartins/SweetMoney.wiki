@@ -5,6 +5,7 @@ I'll keep the latest image always updated at Docker Hub, so you can just compose
 If you don't have Docker, proceed with the installation steps by clicking [text](https://docs.docker.com/engine/install/).
 
 
+**ONLY AARCH64 DOCKER FOR NOW**
 
 1. Backup and Settings
 
