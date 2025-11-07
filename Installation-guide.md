@@ -51,7 +51,7 @@ services:
       - /opt/docker/sweetmoney/config:/vol/config
 
 
-    # Garante que o serviço reinicie em caso de falha
+    # Restart in case of failure
     restart: always
 
 
