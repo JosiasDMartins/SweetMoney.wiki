@@ -98,7 +98,7 @@ Now, run:
 `docker compose -f docker_compose.yml up -d`
 
 
-Wait for about 1-2 minutes, open your brownser and try to access the application `127.0.0.1:80` (change the port according to your compose file)
+Wait for about 1-2 minutes, open your brownser and try to access the application `127.0.0.1:8000` (change the port according to your compose file)
 
 
 Now, it's just a matter of follow the setup instructions.
