@@ -11,7 +11,7 @@ If you don't have Docker, proceed with the installation steps by clicking [text]
 
 
 Always keep a backup of your DB file (SQLite file) and settings.
-The settings file will need to be mapped from `vol\config` to your host and the db from `\vol\db`.
+The settings file will need to be exposed on your host, from `vol\config` and `\vol\db`.
 
 
 For more details, see section 2 - YML example file
