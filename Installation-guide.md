@@ -36,9 +36,9 @@ services:
     image: josiasdmartins/sweetmoney:latest
 
 
-    #Port mapping - 80 is the exposed port on your host. Change it as necessary.
+    #Port mapping - 8000 (left one) is the exposed port on your host. Change it as necessary.
     ports:
-      - "80:8000"
+      - "8000:8000"
 
 
     # Database - don't change it
@@ -48,8 +48,8 @@ services:
 
     # Volumes - change it as needed
     volumes:
-      - /opt/docker/sweetmoney/db/:/vol/db
-      - /opt/docker/sweetmoney/config:/vol/config
+      - ./db/:/vol/db
+      - ./config:/vol/config
 
 
     # Restart in case of failure
