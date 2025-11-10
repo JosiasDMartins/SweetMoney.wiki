@@ -104,4 +104,8 @@ Wait for about 1-2 minutes, open your brownser and try to access the application
 Now, it's just a matter of follow the setup instructions.
 
 
+5. Update
+
+`docker stop sweetmoney && docker rm sweetmoney && docker compose -f docker_compose.yml up -d --pull always`
+
 Enjoy SweetMoney
