@@ -2,7 +2,7 @@ This is a Django app, and the best and easiest way to have it working (for now) 
 I'll keep the latest image always updated at Docker Hub, so you can just compose your app directly from there.
 
 
-If you don't have Docker, proceed with the installation steps by clicking [text](https://docs.docker.com/engine/install/).
+If you don't have Docker, proceed with the installation steps by clicking [here](https://docs.docker.com/engine/install/).
 
 
 **THIS IS AN ALPHA RELEASE - BUGS MAY HAPPEN**
