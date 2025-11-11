@@ -28,7 +28,7 @@ docker_compose.yml example file
 
 ```
 services:
-  sweetmoney_finance:
+  sweetmoney:
     container_name: sweetmoney
 
 
