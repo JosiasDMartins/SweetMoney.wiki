@@ -32,8 +32,8 @@ services:
     container_name: sweetmoney
 
 
-    # Docker image
-    image: josiasdmartins/sweetmoney:latest
+    # Docker image - change it to latest-arm64 if you are using a Raspberry Pi or similar
+    image: josiasdmartins/sweetmoney:latest-amd64
 
 
     #Port mapping - 8000 (left one) is the exposed port on your host. Change it as necessary.
