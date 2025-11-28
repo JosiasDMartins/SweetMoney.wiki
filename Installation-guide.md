@@ -105,7 +105,7 @@ Create a file named `local_settings.py` and paste de content below:
 import os
 
 DEBUG = False
-
+# ALLOWED_HOSTS = ['*'] #For any hosts or IPs
 ALLOWED_HOSTS = [
     'your-domain.com',
     'www.your-domain.com',
@@ -114,7 +114,7 @@ ALLOWED_HOSTS = [
     '127.0.0.1',
 ]
 
-# CSRF protection - Add your domain with https://
+# CSRF protection - Add your domain with https:// --- Comment it if you don't have a domain
 CSRF_TRUSTED_ORIGINS = [
     'https://your-domain.com',
     'https://www.your-domain.com',
@@ -125,7 +125,7 @@ EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
 EMAIL_HOST_USER = 'your-email@gmail.com'
-EMAIL_HOST_PASSWORD = 'your-gmail-app-password'  # 16-character app password
+EMAIL_HOST_PASSWORD = 'your-gmail-app-password'  # password
 DEFAULT_FROM_EMAIL = 'SweetMoney <your-email@gmail.com>'
 ```
 
