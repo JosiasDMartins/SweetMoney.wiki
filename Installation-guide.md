@@ -238,6 +238,13 @@ services:
       - ./config:/app/config
       - ./logs:/app/logs
 
+    healthcheck:
+      test: ["CMD", "python", "/app/healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
     depends_on:
       redis:
         condition: service_healthy
