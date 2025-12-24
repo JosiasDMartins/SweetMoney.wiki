@@ -57,22 +57,6 @@ nano .env
 # ============================================================================
 
 # ----------------------------------------------------------------------------
-# DJANGO SETTINGS
-# ----------------------------------------------------------------------------
-# SECURITY: Generate a new secret key
-# Run: python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())'
-SECRET_KEY=change-this-to-a-random-secret-key-in-production
-
-# Debug mode (NEVER true in production!)
-DEBUG=false
-
-# Allowed hosts (comma-separated)
-ALLOWED_HOSTS=localhost,127.0.0.1,your-domain.com
-
-# CSRF trusted origins (comma-separated, with protocol)
-CSRF_TRUSTED_ORIGINS=https://your-domain.com
-
-# ----------------------------------------------------------------------------
 # DATABASE (PostgreSQL)
 # ----------------------------------------------------------------------------
 POSTGRES_DB=sweetmoney
@@ -93,26 +77,13 @@ REDIS_PASSWORD=change-this-redis-password
 # ----------------------------------------------------------------------------
 AUTO_MIGRATE=true
 AUTO_COLLECTSTATIC=true
-
-# ----------------------------------------------------------------------------
-# EMAIL SETTINGS (optional - for password reset)
-# ----------------------------------------------------------------------------
-EMAIL_BACKEND=smtp
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USE_TLS=true
-EMAIL_HOST_USER=your-email@gmail.com
-EMAIL_HOST_PASSWORD=your-gmail-app-password
-DEFAULT_FROM_EMAIL=SweetMoney <your-email@gmail.com>
 ```
 
 **⚠️ IMPORTANT - Change these values:**
-1. **SECRET_KEY**: Generate a new random key
-2. **POSTGRES_PASSWORD**: Strong database password
-3. **REDIS_PASSWORD**: Strong Redis password
-4. **ALLOWED_HOSTS**: Add your domain name
-5. **CSRF_TRUSTED_ORIGINS**: Add your HTTPS domain
-6. **Email settings**: Only if you need password reset functionality
+1. **POSTGRES_PASSWORD**: Strong database password
+2. **REDIS_PASSWORD**: Strong Redis password
+
+**Note:** Django settings (SECRET_KEY, DEBUG, ALLOWED_HOSTS, etc.) are configured in `local_settings.py` (next step)
 
 ---
 
@@ -210,18 +181,20 @@ If you prefer SQLite instead of PostgreSQL:
 **1. Update your `.env` file** - Remove PostgreSQL variables, keep only:
 
 ```env
-# DJANGO SETTINGS
-SECRET_KEY=change-this-to-a-random-secret-key-in-production
-DEBUG=false
-ALLOWED_HOSTS=localhost,127.0.0.1,your-domain.com
-CSRF_TRUSTED_ORIGINS=https://your-domain.com
+# ============================================================================
+# SweetMoney - Environment Variables (SQLite)
+# ============================================================================
 
-# REDIS (Channel Layer)
+# ----------------------------------------------------------------------------
+# REDIS (Channel Layer for WebSocket)
+# ----------------------------------------------------------------------------
 REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_PASSWORD=change-this-redis-password
 
+# ----------------------------------------------------------------------------
 # STARTUP AUTOMATION
+# ----------------------------------------------------------------------------
 AUTO_MIGRATE=true
 AUTO_COLLECTSTATIC=true
 ```
@@ -271,7 +244,7 @@ services:
 ```
 
 **When to use SQLite vs PostgreSQL:**
-- **SQLite**: Development, single user, <1000 transactions/month
+- **SQLite**: Development, small family (3 users), <1000 transactions/month
 - **PostgreSQL**: Production, multiple users, >1000 transactions/month, better performance
 
 **📖 For more configuration options**, see `example_files/docker-compose.yml.example`
@@ -280,31 +253,41 @@ services:
 
 ## 4. Local Settings Configuration
 
-### 4.1. Create Local Settings File (Optional)
+### 4.1. Create Local Settings File (Required)
 
-The `local_settings.py` file is **optional** for basic deployments. Most configuration is now in the `.env` file.
-
-**Create `config/local_settings.py` only if you need:**
-- Advanced Django settings
-- Content Security Policy (CSP) configuration
-- Custom database connection pooling
-- Email backend customization
-
-**Minimal configuration (if needed):**
+Create `config/local_settings.py`:
 
 ```bash
 nano config/local_settings.py
 ```
 
+**For PostgreSQL (Production):**
+
 ```python
 import os
 
-# For HTTPS (when using Cloudflare Tunnel or reverse proxy)
+# SECURITY: Generate a new secret key
+# Run: python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())'
+SECRET_KEY = 'your-random-secret-key-here-50-characters-minimum'
+
+DEBUG = False
+
+# Add your domain and IP addresses
+ALLOWED_HOSTS = [
+    'your-domain.com',
+    'localhost',
+    '127.0.0.1',
+]
+
+# For HTTPS (Cloudflare Tunnel or reverse proxy)
+CSRF_TRUSTED_ORIGINS = [
+    'https://your-domain.com',
+]
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 
-# PostgreSQL Connection Pooling (optional)
+# PostgreSQL Database
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
@@ -316,11 +299,65 @@ DATABASES = {
         'CONN_MAX_AGE': 60,
     }
 }
+
+# Email (optional - for password reset)
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = 'your-email@gmail.com'
+EMAIL_HOST_PASSWORD = 'your-gmail-app-password'
+DEFAULT_FROM_EMAIL = 'SweetMoney <your-email@gmail.com>'
+
+# Security Logging Level (optional)
+# 0 = Disabled (default), 1 = Basic, 2 = Standard, 3 = Detailed
+# SECURITY_LOG_LEVEL = 1
 ```
 
-**Note:** All sensitive settings (SECRET_KEY, passwords, etc.) should be in `.env`, not in `local_settings.py`.
+**For SQLite (Development):**
 
-**📖 For advanced configuration**, see `example_files/local_settings.py.example`
+```python
+import os
+
+SECRET_KEY = 'your-random-secret-key-here-50-characters-minimum'
+DEBUG = False
+
+ALLOWED_HOSTS = [
+    'your-domain.com',
+    'localhost',
+    '127.0.0.1',
+]
+
+CSRF_TRUSTED_ORIGINS = [
+    'https://your-domain.com',
+]
+
+# SQLite Database (default - no need to configure)
+# Automatically uses /app/db/db.sqlite3
+
+# Email (optional - for password reset)
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = 'your-email@gmail.com'
+EMAIL_HOST_PASSWORD = 'your-gmail-app-password'
+DEFAULT_FROM_EMAIL = 'SweetMoney <your-email@gmail.com>'
+
+# Security Logging Level (optional)
+# 0 = Disabled (default), 1 = Basic, 2 = Standard, 3 = Detailed
+# SECURITY_LOG_LEVEL = 1
+```
+
+**⚠️ Important Notes:**
+- **Always change `SECRET_KEY`** to a random value (use the command above)
+- **Never use `DEBUG = True`** in production
+- **For Gmail**: Use [App Password](https://myaccount.google.com/apppasswords), not regular password
+- **Email is optional** - only needed for password reset functionality
+- **Security Logging** is optional and disabled by default (set `SECURITY_LOG_LEVEL = 1` to enable)
+- **CSP Settings** are managed in `settings.py` and should NOT be modified in `local_settings.py`
+
+**📖 For all configuration options**, see `example_files/local_settings.py.example`
 
 ---
 
