@@ -238,13 +238,6 @@ services:
       - ./config:/app/config
       - ./logs:/app/logs
 
-    healthcheck:
-      test: ["CMD", "python", "/app/healthcheck.py"]
-      interval: 30s
-      timeout: 10s
-      start_period: 60s
-      retries: 3
-
     depends_on:
       redis:
         condition: service_healthy
@@ -382,7 +375,11 @@ docker compose up -d
 3. SweetMoney pulls latest image
 4. Database migrations run automatically
 5. Static files collected
-6. Daphne starts (HTTP + WebSocket on port 8000)
+6. Supervisord starts all processes:
+   - Daphne (HTTP + WebSocket on port 8000)
+   - Update Monitor
+   - Celery Worker (background tasks)
+   - Celery Beat (scheduled tasks)
 
 ### 5.2. Verify Installation
 
@@ -393,9 +390,11 @@ Wait 1-2 minutes, then:
 docker ps
 ```
 You should see 3 containers running:
-- `sweetmoney` (or 2 if using SQLite: `sweetmoney` + `redis`)
-- `sweetmoney-postgres`
+- `sweetmoney` (contains Daphne + Celery via supervisord)
+- `sweetmoney-postgres` (or 2 containers if using SQLite: `sweetmoney` + `redis`)
 - `sweetmoney-redis`
+
+**Note:** Celery runs inside the sweetmoney container - no separate containers needed!
 
 **2. Check logs:**
 ```bash
@@ -405,6 +404,8 @@ Look for:
 ```
 [Django Channels] Using Redis channel layer at redis:6379
 Daphne server started on port 8000
+celery-worker: Connected to redis://redis:6379
+celery-beat: Scheduler: Sending task send-daily-notification-emails
 ```
 
 **3. Access the application:**
@@ -510,6 +511,55 @@ ports:
 
 ---
 
+## Monitoring Celery (Background Tasks)
+
+SweetMoney uses Celery for scheduled notifications (daily emails, budget alerts, etc.). Celery runs inside the sweetmoney container via supervisord.
+
+### Check Celery Status
+
+```bash
+# Check all supervisord processes (including Celery)
+docker exec sweetmoney supervisorctl status
+```
+
+Expected output:
+```
+daphne           RUNNING   pid 123, uptime 1:23:45
+update_monitor   RUNNING   pid 124, uptime 1:23:45
+celery-worker    RUNNING   pid 125, uptime 1:23:44
+celery-beat      RUNNING   pid 126, uptime 1:23:44
+```
+
+### View Celery Logs
+
+```bash
+# All logs (includes Celery)
+docker logs sweetmoney | grep -i celery
+
+# Filter for worker only
+docker logs sweetmoney | grep celery-worker
+
+# Filter for beat (scheduler) only
+docker logs sweetmoney | grep celery-beat
+```
+
+### Inspect Celery Tasks
+
+```bash
+# Check active tasks
+docker exec sweetmoney celery -A wimm_project inspect active
+
+# Check scheduled tasks
+docker exec sweetmoney celery -A wimm_project inspect scheduled
+
+# Check registered tasks
+docker exec sweetmoney celery -A wimm_project inspect registered
+```
+
+**Note:** For complete Celery documentation, see [CELERY.md](CELERY.md)
+
+---
+
 ## Quick Reference Commands
 
 ```bash
@@ -534,15 +584,20 @@ docker exec sweetmoney-postgres pg_dump -U sweetmoney sweetmoney > backup.sql
 # Backup database (SQLite)
 cp -r db db_backup_$(date +%Y%m%d)
 
-# Access Django shell
+# Access Django shell (for debugging)
 docker exec -it sweetmoney python manage.py shell
 
-# Run migrations manually
+# Run migrations manually (usually automatic)
 docker exec sweetmoney python manage.py migrate
 
-# Create superuser
-docker exec -it sweetmoney python manage.py createsuperuser
+# Check Celery status (background tasks)
+docker exec sweetmoney supervisorctl status
+
+# View Celery logs
+docker logs sweetmoney | grep celery
 ```
+
+**Note**: SweetMoney uses a family-based permission system. Users must be created through the web interface at `/setup/` (first user) or via the user management page (additional users). The Django `createsuperuser` command is not compatible with this system.
 
 ---
 
@@ -578,10 +633,23 @@ docker exec -it sweetmoney python manage.py createsuperuser
       ┌────▼────────┐          ┌────────▼────────┐
       │ PostgreSQL  │          │     Redis       │
       │ (Database)  │          │(Channel Layer)  │
-      │             │          │                 │
-      │ OR SQLite   │          │ Recommended for │
-      │ for dev     │          │ production      │
-      └─────────────┘          └─────────────────┘
+      │             │          │  & Celery Broker│
+      │ OR SQLite   │          │                 │
+      │ for dev     │          │ Recommended for │
+      └─────────────┘          │ production      │
+                              └────────┬─────────┘
+                                       │
+                              ┌────────▼────────┐
+                              │   Celery Worker │
+                              │ (Background     │
+                              │  Tasks/Emails)  │
+                              └─────────────────┘
+                                       │
+                              ┌────────▼────────┐
+                              │  Celery Beat    │
+                              │ (Scheduler -    │
+                              │  runs nightly)  │
+                              └─────────────────┘
 ```
 
 **Components:**
@@ -589,7 +657,9 @@ docker exec -it sweetmoney python manage.py createsuperuser
 - **Daphne** (port 8000): ASGI server handling both HTTP and WebSocket on single port
 - **Django Channels**: ASGI framework for async communication and WebSocket support
 - **PostgreSQL**: Production database (or SQLite for development)
-- **Redis**: Channel layer for WebSocket message passing (recommended for production)
+- **Redis**: Channel layer for WebSocket + Celery broker for background tasks
+- **Celery Worker**: Processes background tasks (sending emails, creating notifications)
+- **Celery Beat**: Scheduler that triggers daily tasks (midnight notification emails)
 
 ---
 
@@ -599,6 +669,7 @@ docker exec -it sweetmoney python manage.py createsuperuser
 - **Configuration Reference:** `example_files/local_settings.py.example`
 - **Docker Compose Examples:** `example_files/docker-compose.yml.example`
 - **Security Documentation:** `DOC/security/` directory
+- **Celery Background Tasks:** [CELERY.md](CELERY.md) - Scheduled notifications
 
 ### Getting Help
 - **GitHub Issues:** Report bugs and request features
