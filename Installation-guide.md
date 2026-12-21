@@ -415,9 +415,11 @@ celery-beat: Scheduler: Sending task send-daily-notification-emails
 ### 5.3. Initial Setup
 
 Follow on-screen instructions:
-1. Create your family account
-2. Set up admin user
-3. Configure first budget period
+1. Create your user account (**username + mandatory email** — the email is what you will use to log in)
+2. A technical family admin (`admin_<family_name>_<NN>`) is generated automatically with the same password — it cannot log in directly and is only used for Admin Mode elevation and OTA authorizations
+3. Create your family and configure the first budget period
+
+**Since v1.7.2 login is strictly by email.** The technical admin has no email and is displayed simply as "admin".
 
 **🎉 Installation Complete!**
 

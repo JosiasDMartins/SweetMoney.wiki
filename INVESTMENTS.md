@@ -1,0 +1,196 @@
+# Investments (v1.8.1)
+
+The Investments module replaces the old "Coming Soon" screen with a full
+management interface built on **add-in plugins**. It is a **GLOBAL screen**:
+investments of ALL family currencies are listed together, each card showing
+its own currency badge. The summary cards exist **per currency silo**: every
+currency that has at least one investment gets its own pair
+(Available Investment Balance + Total Invested), with the **active currency**
+of the sidebar menu rendered first.
+
+The **Available Investment Balance** is a stored, editable number per
+(family, currency) — `InvestmentAvailableBalance` (v1.8.1). It is a
+**one-way card**: deposits consume the stored amount; withdrawals do NOT
+credit it back (they land as realized income on the dashboard of the
+investment's own currency silo). Parent/Admin members edit it directly on
+the screen; existing families start at `0.00` (no backfill).
+
+Interest rates are **fixed and manual** in this phase: every plugin derives
+monthly interest from the `annual_rate` typed by the user. No internet
+lookups (CSP / fully self-hosted). No FX conversion ever happens between
+currencies.
+
+---
+
+## Add-in architecture (`finances/investments/`)
+
+| File | Purpose |
+|------|---------|
+| `base.py` | `BaseInvestmentPlugin`: contract with `code`, `name`, `currency`, `supports_interest`, `calculate_monthly_interest(balance, annual_rate, period, investment)` and the `on_period_close(investment, period)` hook (future Celery routines; no-op today). |
+| `registry.py` | `PLUGINS` dict (code → instance), `get_plugin(code)` (falls back to Cash), `plugin_choices()`. |
+
+### Built-in add-ins (12)
+
+| Code | Currency | Interest rule (manual `annual_rate` in %) |
+|------|----------|-------------------------------------------|
+| `hisa` | CAD | Compound monthly: `balance * ((1 + r/12)^1 - 1)` |
+| `gic` | CAD | Simple monthly `r/12`; **stops after `maturity_date`** |
+| `savings` | CAD | Simple monthly `r/12` — plain bank savings account (v1.8.0) |
+| `cash` | CAD | Never yields (`supports_interest=False`) |
+| `custom_ca` | CAD | Simple monthly `r/12`; blank rate yields nothing (comment 324) |
+| `poupanca` | BRL | `min(annual * 0.70, 0.5)%` monthly cap rule, applied on the typed reference rate |
+| `rdb_nubank` | BRL | `r/12` gross, minus the record's `ir_rate` (simplified regressive IR) |
+| `cdb_lc` | BRL | `r/12` on the effective annual rate the user converts from "% of CDI" |
+| `lci_lca` | BRL | `r/12`; income-tax exempt (informational) |
+| `tesouro_selic` | BRL | `r/12` on the manual base rate |
+| `custom_br` | BRL | Simple monthly `r/12`; blank rate yields nothing (comment 324) |
+| `custom` | *user-chosen* | Simple monthly `r/12` on any system-supported currency; blank rate yields nothing (comment 324) |
+
+All results are `Decimal`, quantized to cents (`ROUND_HALF_UP`).
+
+### Custom add-ins and currency selection (comment 324)
+
+Every plugin declares a `group` (dropdown section in the Add modal):
+**Canada**, **Brazil** or **International**. The currency field of the
+Add form follows the selected plugin:
+
+- **Country plugins — including `custom_ca` / `custom_br`** — the currency
+  is hard-locked to the country's currency: the field renders as a
+  **disabled input with a lock icon** (comment 326 — a mere `readonly`
+  attribute looked editable and could serve stale cached JS), and the
+  server ignores any client-sent currency for these plugins.
+- **`custom` (International)** — behaves like an independent country: the
+  currency field is a dropdown of the system's supported currencies
+  (`CURRENCY_CHOICES`), defaulting to the active silo. The server
+  re-validates the chosen code and rejects unknown ones (HTTP 400). The
+  record then lives in that currency silo: deposits/withdrawals/interest
+  all use the investment's own currency; the summaries still follow the
+  active menu silo.
+
+---
+
+## Models (`finances/models.py`)
+
+- **`Investment`**: `family`, `name`, `plugin_code` (registry choices,
+  default `cash`), `currency` (per-record silo), `annual_rate`
+  (`Decimal(7,4)`, nullable — manual % a.a.), `balance` (`MoneyField`,
+  replaces the old `amount` via `RenameField`), `maturity_date` (nullable,
+  GIC), `ir_rate` (`Decimal(5,2)`, default 0), `created_at`,
+  `plugin` property → `registry.get_plugin`.
+
+Rate input policy (comment 333): `annual_rate` and `ir_rate` are capped at
+**XXX.YY (999.99)**. The UI blocks sign/exponent keystrokes and trims the
+cents-mask field to 5 digits; the API rejects values above 999.99 with a
+400 (`Interest rate must be XXX.YY: at most 999.99.`) and quantizes stored
+rates to 2 decimals (add and edit paths).
+- **`InvestmentEvent`** (`related_name='events'`, ordered by `created_at`):
+  immutable history. `event_type` ∈ `DEPOSIT`, `WITHDRAWAL`, `INTEREST`,
+  `ADJUSTMENT`, `DEDUCTED_FROM_AVAILABLE`; stores `amount`,
+  `balance_after`, `note`, `created_by`, `created_at`.
+
+Migration generated by `makemigrations` (rename `amount`→`balance` keeps
+existing values). OTA backfill (`update_scripts/v1.8.0_multi_currency.py`):
+legacy investments get `currency = base_currency` and `plugin_code='cash'`.
+
+---
+
+## Business logic (`finances/utils/investment_utils.py`)
+
+All operations are transactional, backend-first, and broadcast the canonical
+`investment_updated` payload (same dict for AJAX responses and WebSocket).
+
+| Operation | Behavior |
+|-----------|----------|
+| `deposit(investment, amount, user)` | Validates `amount > 0`, then **consumes the stored Available Investment Balance** of the investment's currency: if `amount` exceeds it, raises `InsufficientBalanceError` (→ HTTP 400, nothing changes); otherwise adds to `balance`, decrements the stored amount (stamping `updated_by`), records `DEPOSIT`. **Creates NO FlowGroup and NO Transaction** (the old "Investment Transfer" pass-through is gone). |
+| `withdraw(investment, amount, user, period)` | Validates sufficient balance (else `InsufficientBalanceError` → HTTP 400), subtracts, writes a realized **income** transaction on the dashboard **of the investment's own currency silo** (canonical income group), description `<name> — withdraw`; records `WITHDRAWAL`. |
+| `adjust_balance(investment, new_balance, user, note)` | Overwrites `balance` (manual cent corrections); records `ADJUSTMENT` with the delta in the note. |
+| `calculate_interest_on_period_close(family, period)` | Credits one month of interest for every `supports_interest` investment with an `annual_rate`. Idempotent per (period, investment) via a `period:` tag in the event note. Called by the period rollover (`recurring_utils.py`), failures logged, never blocking the rollover. |
+
+---
+
+## Screens
+
+- **`/investments/`** (`invest.html` + `investments.js`): responsive grid
+  (`grid-cols-2 md:grid-cols-3 xl:grid-cols-4`, 2 columns on mobile).
+  Card: name, currency badge, plugin label, rate, total invested, actions
+  **Deposit / Withdraw / Edit / Details**. A fixed **[Add]** card closes the
+  grid. Generic-Modal forms:
+  - *Add*: name, plugin dropdown (grouped Canada/Brazil/International),
+    annual rate (money-mask, **calculator-enabled**), currency hard-locked to
+    the plugin's country (disabled input + lock icon) or a dropdown of
+    system currencies for Custom (International), maturity only for GIC,
+    IR only for RDB Nubank.
+  - *Deposit*: money-mask amount (**calculator-enabled**); consumes the
+    stored Available Investment Balance server-side.
+  - *Withdraw*: money-mask amount.
+  - *Edit*: fields above + **Total invested (overwrite)** + note → runs the
+    manual adjustment flow.
+  - *Edit Available Balance* (pencil on each currency's summary card,
+    v1.8.1): sets the stored `InvestmentAvailableBalance` for that silo
+    (non-negative); broadcasts `investment_balance_updated` so every open
+    session refreshes the card without reloading.
+  Summary cards: one Available + Total Invested pair per currency with
+  investments (active silo first); a deposit updates only its own
+  currency's pair via the AJAX response (other sessions get it through
+  the broadcast). Realtime: `investment_updated` broadcasts upsert the
+  actor's row (idempotent, keyed by id).
+- **`/investments/<id>/`** (`investment_detail.html`): full record +
+  complete `InvestmentEvent` history (type, amount, balance after, author,
+  note) with simple pagination (20 per page).
+
+---
+
+## Permissions
+
+- Only **Parent/Admin** members may use the investments endpoints
+  (`_investment_member_guard`).
+- **CHILD** users are blocked from the screen (redirect with an error
+  message) and from every AJAX endpoint (403).
+
+---
+
+## AJAX endpoints (wired in `finances/urls.py`)
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/investments/add/` | POST | Create (currency from the plugin; free-currency Custom re-validated against `CURRENCY_CHOICES`) |
+| `/api/investments/edit/<id>/` | POST | Edit fields; optional `new_balance` manual adjustment |
+| `/api/investments/deposit/<id>/` | POST | Deposit (body `{amount}`) — consumes the stored Available Balance; 400 `InsufficientBalanceError` above it |
+| `/api/investments/withdraw/<id>/` | POST | Withdrawal → income on the investment's silo |
+| `/api/investments/list/` | GET | Global list + active-currency `total_invested` |
+| `/api/investments/balance/` | GET | Available Investment Balance + Total Invested of one silo; optional `?currency=CODE` (defaults to the active currency; validated against family currencies and existing investment silos) |
+| `/api/investments/available-balance/` | POST | Edit the stored Available Investment Balance (body `{currency, amount}`, non-negative; 400 on unknown/invalid currency or amount; CHILD → 403) |
+
+---
+
+## Tests
+
+`extras/Test Scripts/test_investments.py` (runner target `investments`):
+
+- **Backend (ORM, scratch DB required)**: plugin registry completeness,
+  per-plugin currency, Custom groups + currency locking (comment 324),
+  Custom interest + blank-rate skip, HISA/Poupanca/RDB interest math
+  (Decimal asserts), Cash zero-yield, GIC maturity stop, deposit consuming
+  the stored balance (no FlowGroup/Transaction), overdraft rejection
+  (`InsufficientBalanceError`, nothing changes), cumulative consumption,
+  withdrawal income in the right silo (never crediting the stored balance
+  back), over-balance withdrawal rejection, adjustment delta, period-close
+  crediting + idempotency, unknown-plugin fallback.
+
+- **E2E (Selenium + API, throwaway server on a scratch DB)**: add/edit
+  plugins + currency locking, maturity (GIC), deposit consuming the stored
+  Available Balance (seeding it via the edit endpoint; asserts no
+  "Investment Transfer" group appears on the dashboard), deposit above the
+  stored balance rejected (400, nothing changes), withdrawal income in the
+  investment's own currency, available-balance edit endpoint validation
+  (round-trip, lowercase normalization, negative/unknown/junk 400s), CHILD
+  blocked (403) from the balance endpoints, per-currency summary cards
+  (pairs only for currencies with investments, active silo first, a deposit
+  updates only its own pair), the calculator opening on the investments
+  money inputs, and the currency symbol rendered exactly once. Rate caps
+  per plugin (comment 333); one investment per plugin through the API (12);
+  Custom (International) per-record currency + invalid-currency 400 +
+  country-custom server-side locking (comment 324); Add-modal currency
+  field contract (dropdown vs disabled hard-lock with lock icon and
+  rejected keystrokes, comment 326); GIC maturity accepted; manual
+  adjustment; CHILD block.
