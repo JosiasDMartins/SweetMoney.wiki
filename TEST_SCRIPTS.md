@@ -38,6 +38,8 @@ cd "extras/Test Scripts"
 ./run_tests.sh --run sync
 ./run_tests.sh --run backup
 ./run_tests.sh --run shoplists
+./run_tests.sh --run amazon
+./run_tests.sh --run whats_new
 ./run_tests.sh --run ota
 ```
 

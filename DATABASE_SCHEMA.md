@@ -59,6 +59,7 @@ Notification
 | `email_notify_overdue` | BooleanField | default=False | Notify overdue transactions |
 | `email_notify_overbudget` | BooleanField | default=False | Notify over budget alerts |
 | `email_notify_new_transaction` | BooleanField | default=False | Notify new transactions |
+| `last_seen_whats_new_version` | CharField | max_length=50, default='' | Last What's New version dismissed by this user (v1.9.0) |
 
 **Relationships (via related_name)**:
 - `memberships` → FamilyMember (one user can be in multiple families)
@@ -78,6 +79,13 @@ Notification
 |-------|------|-------------|-------------|
 | `id` | Integer | PK, Auto | Primary key |
 | `name` | CharField | max_length=100 | Family display name |
+
+> **v1.9.0 Schema Additions:**
+> - `FamilyConfiguration.experimental_amazon_enabled` (`BooleanField`, default `False`)
+> - `FlowGroup.card_last4` (`CharField(4)`), `FlowGroup.card_brand` (`CharField(20)`), `FlowGroup.is_amazon` (`BooleanField`)
+> - `Transaction.recurrence_total` (`PositiveSmallIntegerField`, `0` = indefinite), `Transaction.recurrence_current` (`PositiveSmallIntegerField`)
+> - New models: `AmazonConnection` (secrets Fernet-encrypted & stripped from JSON backups), `AmazonPaymentMethodMapping`, `AmazonSyncItem` (unique `(connection, external_key)`, queue index `(family, target_card_name, target_card_currency, status)`).
+> - Migration: `finances/migrations/0050_customuser_last_seen_whats_new_version_and_more.py`.
 
 **Relationships (via related_name)**:
 - `members` → FamilyMember (all users in this family)

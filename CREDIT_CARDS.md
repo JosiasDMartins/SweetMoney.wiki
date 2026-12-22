@@ -255,3 +255,11 @@ Activating **Edit Bill** on a closed or paid credit card bill (cycle or legacy m
 ---
 
 *Added in v1.7.2 (issue #41); v1.8.0 fixes (issue #44); v1.8.1 cycle overhaul & period-aware totals refresh (issue #47); v1.8.2 dashboard estimated expenses & closed-bill editing fixes.*
+
+---
+
+## v1.9.0 Additions (Card Identifiers, Finite Recurrences & Amazon Queue)
+
+- **Card Identifiers (`card_brand`, `card_last4`):** Optional brand (`VISA`, `MASTERCARD`, `AMEX`, `DISCOVER`, `ELO`, `OTHER`) and 4-digit suffix on card containers (`is_card=True`), validated backend-first and propagated across current/future period copies. Displayed as a subtle badge next to the card name on the Dashboard.
+- **Finite Recurrences / Installments (`recurrence_total`, `recurrence_current`):** Transactions marked `is_fixed=True` support `recurrence_total=0` (indefinite) or `N > 0` (stops automatically after `N/N`). Post-closing Next Bill items move in-place preserving `1/N`. Shown as a clickable `1/10` pill next to the recurring button.
+- **Amazon Pending Queue:** When experimental Amazon integration is enabled, items falling in the last closed bill or having conflicts (duplicates, currency mismatch, partial/locked refunds) appear in the **Amazon Pending Queue** inside the card view, with a pending pill (`Amazon: X`) on the Dashboard row. See [AMAZON_INTEGRATION.md](AMAZON_INTEGRATION.md).
