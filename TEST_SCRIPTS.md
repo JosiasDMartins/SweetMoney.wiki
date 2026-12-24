@@ -457,16 +457,17 @@ day 1–4 (the current period started in the previous month).
 **File**: `test_post_update.py`
 **Prerequisite**: Users created by setup
 **Runner**: `./run_tests.sh --run postupdate`
-**Purpose**: Verifies the standard post-update screen — system lock, admin-dropdown identification, general-admin selection (with demotion of other admins and creation of a new admin), assign-emails corrective step, and version finalization. State manipulation (`SystemVersion`, users without email) is done through the Django ORM in-process against the server database.
+**Purpose**: Verifies the standard post-update screen — system lock, admin authorization gate (v1.9.2: every action requires an admin identification), admin-dropdown identification, general-admin selection (with demotion of other admins and creation of a new admin), assign-emails corrective step, and version finalization. State manipulation (`SystemVersion`, users without email) is done through the Django ORM in-process against the server database. The scratch settings module must set `DISABLE_MIDDLEWARE_CACHE = True`, otherwise the server keeps its 60s in-process copy of the version and does not lock.
 
 | # | Test | Description |
 |---|------|-------------|
 | 01 | System locks on version mismatch | With `SystemVersion` set below `VERSION`, any page redirects to `/post-update/` |
-| 02 | Identify with wrong admin password | `/post-update/identify/` (admin dropdown + password) returns 400 with attempts-left counter (rate-limited to 5 per session) |
-| 03 | Assign-emails flow | Stage 1 (admin dropdown identify) → stage 2 (choose general admin, password + confirmation, other admins demoted) → stage 3 (invalid and duplicate emails rejected, OK disabled until filled; valid unique emails complete); finalize writes version and unlocks |
+| 02 | Identify with wrong admin password | `/post-update/identify/` (admin dropdown + password) returns 400 with attempts-left counter (rate-limited server-side to 5 attempts per 15 minutes) |
+| 03 | Assign-emails flow | Anonymous visitor gets the authorization gate (no step disclosed, no OK button) → identify (admin dropdown) → choose general admin (password + confirmation, other admins demoted) → emails (invalid and duplicate emails rejected, OK disabled until filled; valid unique emails complete); finalize writes version and unlocks |
 | 04 | Choose "new admin" demotes others | Choosing "Create a new admin for my family" creates an `admin_<family>_NN` user, demotes all other admins to PARENT (they then need emails) |
-| 05 | Choose-admin requires identification | `/post-update/choose-admin/` without a prior stage-1 authentication is rejected |
-| 06 | Finalize with no pending steps | Screen shows completion box; OK button finalizes and leaves the screen |
+| 05 | Choose-admin requires identification | `/post-update/choose-admin/` without a prior identification returns 403 |
+| 06 | Finalize with no pending steps | Anonymous visitor gets the gate and `finalize` returns 403; identifying through the gate form (dropdown + password) shows the completion box; the OK button finalizes and leaves the screen |
+| 07 | Actions require admin identification | `retry` (plain 403, version untouched) and `save-card-cycle` return 403 anonymously; a wrong password does not authorize; a non-ADMIN member cannot identify; a valid identification authorizes `finalize` |
 
 ---
 

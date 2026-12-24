@@ -76,13 +76,36 @@ Activated on every request for authenticated users. Calls `django.utils.timezone
 ```python
 class UserTimezoneMiddleware:
     def __call__(self, request):
-        if request.user.is_authenticated and hasattr(request.user, 'timezone'):
-            try:
-                django_timezone.activate(request.user.timezone)
-            except Exception:
-                django_timezone.activate('UTC')
-        return self.get_response(request)
+        try:
+            if request.user.is_authenticated and hasattr(request.user, 'timezone'):
+                user_timezone = request.user.timezone
+                if user_timezone:
+                    try:
+                        django_timezone.activate(user_timezone)
+                    except Exception:
+                        django_timezone.activate('UTC')
+                else:
+                    django_timezone.deactivate()
+            else:
+                django_timezone.deactivate()
+        except (OperationalError, DatabaseError) as e:
+            logger.debug(f"Database error in UserTimezoneMiddleware: {e}")
+            django_timezone.deactivate()
+
+        try:
+            return self.get_response(request)
+        finally:
+            django_timezone.deactivate()
 ```
+
+### 2b. Per-User Midnight Celery Scheduling & Date-Only Helpers (v1.9.2)
+
+- **Celery Beat (`wimm_project/settings.py`, `finances/tasks.py`):** `send_daily_notification_emails` runs hourly (`crontab(minute=0)`) with `only_local_midnight=True`, evaluating each family member only when it is `00:xx` in their own `user.timezone` inside `with timezone.override(zone):`.
+- **Frontend helpers (`finances/static/finances/js/base.js`):**
+  - `formatDateOnly(dateStr, options)` parses calendar `YYYY-MM-DD` strings as UTC midnight and formats in `UTC` to prevent off-by-one shifts across timezones.
+  - `formatDateOnlyShort(dateStr)` formats `YYYY-MM-DD` directly as `DD/MM`.
+  - `formatTimestampInUserTimezone(isoStr, options)` formats real UTC ISO timestamps (`last_synced_at`, `published_at`) in `getUserTimezone()`.
+- **Backend UTC safety:** `get_notifications_ajax` uses `timezone.localtime(notif.created_at)`, `amazon/client.py` uses `timezone.localdate()`, `websocket_utils.py` uses `timezone.now().isoformat()`, and `tzdata` is listed explicitly in `requirements.txt`.
 
 ### 3. user_timezone_processor
 
