@@ -22,7 +22,8 @@ package's default templates), to enable **dynamic versioning synchronized with t
 |-----------|-----------------------|
 | **Content always up to date** | HTML pages are **never** cached (always from the server) |
 | **Cache invalidated on every release** | The cache name carries the DB version; old caches are deleted on `activate` |
-| **Versioned JS never cached** | `.js?v=...` files are always fetched from the network (updates arrive immediately) |
+| **Versioned static assets cached locally** | Starting in v1.9.1, versioned `?v=` assets, fonts, and images use **Cache-First** (keyed by full URL with `?v=` so updates arrive immediately when the version changes); unversioned static assets use Stale-While-Revalidate |
+| **Low-overhead SW update checks** | Service Worker update polling runs every **30 minutes** (skipping hidden tabs) and `serviceworker.js` serves weak `ETag` (`W/"sw-{db_version}"`) with `304 Not Modified` |
 | **Installed app auto-updates** | The SW calls `skipWaiting()` + `clients.claim()` and reloads the page on its own — no popup, no reinstall |
 | **Versioned `id`/`start_url`** | The manifest's `id` and `start_url` change on every version (cache busting) |
 | **Public without authentication** | `manifest.json`, `serviceworker.js`, and `/offline/` are allowed through in the middleware |
@@ -39,10 +40,10 @@ graph TD
         PwaInstall["pwa-install.js<br/>beforeinstallprompt · iOS instructions"]
     end
 
-    SWNode["Service Worker<br/>serviceworker.js — Django template<br/>CACHE_VERSION = sweetmoney-cache-vXXX<br/>install → cache app shell + skipWaiting<br/>activate → DELETE old caches + clients.claim()<br/>fetch → HTML / JS?v: network-only · assets: network-first"]
+    SWNode["Service Worker<br/>serviceworker.js — Django template<br/>CACHE_VERSION = sweetmoney-cache-vXXX<br/>install → cache app shell + skipWaiting<br/>activate → DELETE old caches + clients.claim()<br/>fetch → HTML: network-only · ?v=/fonts/images: cache-first"]
 
     subgraph Server["Django Server"]
-        ViewsPWA["views_pwa.py<br/>manifest_json → JsonResponse with DB version<br/>service_worker → render SW template<br/>(anti-cache headers)"]
+        ViewsPWA["views_pwa.py<br/>manifest_json → JsonResponse with DB version<br/>service_worker → render SW template<br/>(cached DB version + weak ETag / 304)"]
         SysVer[("SystemVersion<br/>models.py · get_current_version()")]
         MW["middleware.py<br/>allows /manifest, /serviceworker, /offline<br/>without login"]
     end

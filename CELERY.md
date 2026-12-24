@@ -49,29 +49,23 @@ flowchart LR
 
 ### Container Architecture
 
-Celery runs inside the sweetmoney container via supervisord:
+Starting in **v1.9.1**, Celery Worker and Celery Beat run unified in a single process (saving ~45–50 MB RAM) alongside Nginx and multi-worker Daphne inside the `sweetmoney` container via supervisord:
 
 ```
 sweetmoney container
-├── Daphne (ASGI server)
+├── Nginx (:8000 reverse proxy & direct /static/)
+├── Daphne Workers (daphne_01..daphne_0N on 127.0.0.1:8001..800N, default 2)
 ├── Update Monitor
-├── Celery Worker
-└── Celery Beat
+└── Celery (worker --beat --pool=solo --concurrency=1 --loglevel=warning)
 ```
 
 ## Components
 
-### 1. Celery Worker
-- Executes background tasks asynchronously
-- Processes tasks from the Redis queue
-- Runs inside the sweetmoney container via supervisord
-- Logs: `docker-compose logs sweetmoney | grep celery-worker`
-
-### 2. Celery Beat
-- Scheduler for periodic tasks
-- Triggers tasks at specified intervals (cron-like)
-- Runs inside the sweetmoney container via supervisord
-- Logs: `docker-compose logs sweetmoney | grep celery-beat`
+### 1. Unified Celery (Worker + Beat)
+- Executes background tasks asynchronously and triggers scheduled periodic tasks in a single process (`--beat --pool=solo --concurrency=1 --loglevel=warning --schedule=/tmp/celerybeat-schedule`)
+- Processes tasks from the Redis queue (`redis://redis:6379/1`)
+- Runs inside the `sweetmoney` container via supervisord
+- Logs: `docker-compose logs sweetmoney | grep celery`
 
 ### Supervisord Status
 All processes are managed by supervisord:
@@ -79,18 +73,19 @@ All processes are managed by supervisord:
 docker-compose exec sweetmoney supervisorctl status
 ```
 
-Expected output:
+Expected output (with default `DAPHNE_WORKERS=2`):
 ```
-daphne           RUNNING   pid 123, uptime 1:23:45
-update_monitor   RUNNING   pid 124, uptime 1:23:45
-celery-worker    RUNNING   pid 125, uptime 1:23:44
-celery-beat      RUNNING   pid 126, uptime 1:23:44
+celery             RUNNING   pid 126, uptime 1:23:44
+daphne:daphne_01   RUNNING   pid 122, uptime 1:23:45
+daphne:daphne_02   RUNNING   pid 123, uptime 1:23:45
+nginx              RUNNING   pid 124, uptime 1:23:45
+update_monitor     RUNNING   pid 125, uptime 1:23:45
 ```
 
-### 4. Redis (Broker)
+### 2. Redis (Broker, Channels & Cache)
 - Message broker between Django and Celery
-- Same Redis instance used for Django Channels/WebSockets
-- Database 1 is used for Celery (separate from Channels)
+- Same Redis instance used for Django Channels/WebSockets (DB `0`) and application cache/sessions (DB `2`)
+- Database `1` is used for Celery (separate from Channels and Cache)
 
 ## Scheduled Tasks
 
@@ -128,6 +123,9 @@ flowchart TD
   - Ensure notifications are sent even if no user accesses the system
 
 ### Other Available Tasks
+- `send_notification_email_task` - Asynchronous SMTP delivery for transaction notification emails (offloaded from HTTP requests via `on_commit`)
+- `sync_all_amazon_connections_task` - Scheduled daily sync for enabled experimental Amazon connections (03:30 server time)
+- `sync_amazon_connection_task` - On-demand async Amazon sync queued from the UI (`202` + status polling)
 - `send_overdue_email_resend` - Manual resend of overdue emails
 - `create_overdue_notifications_task` - Create overdue notifications for a member
 - `create_overbudget_notifications_task` - Create overbudget notifications for a member
@@ -191,11 +189,8 @@ All logs are in the sweetmoney container:
 # All logs
 docker-compose logs -f sweetmoney
 
-# Filter for Celery worker
-docker-compose logs sweetmoney | grep celery-worker
-
-# Filter for Celery beat
-docker-compose logs sweetmoney | grep celery-beat
+# Filter for unified Celery (worker + beat) logs
+docker-compose logs sweetmoney | grep celery
 ```
 
 ### Check Supervisord Status

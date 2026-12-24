@@ -91,23 +91,24 @@ For detailed notification settings and Celery documentation, see [CELERY.md](CEL
 ## Technology Stack
 
 **Backend:**
-- Django 5.x (Python web framework)
+- Django 6.x (Python web framework)
 - Django Channels (WebSocket support)
-- Celery (background task queue for scheduled notifications)
+- Celery Worker + Beat (unified background task queue & scheduler)
 - PostgreSQL or SQLite (database)
-- Redis (channel layer & Celery broker)
+- Redis (channel layer, cache/sessions & Celery broker)
 
 **Frontend:**
 - JavaScript (vanilla)
-- Bootstrap 5 (UI framework)
+- TailwindCSS (UI framework)
 - Chart.js (data visualization)
 - WebSocket (real-time updates)
 
 **Infrastructure:**
 - Docker & Docker Compose
-- Daphne (ASGI server)
+- Nginx (reverse proxy, load balancer & direct static file serving)
+- Multi-worker Daphne (ASGI server, `DAPHNE_WORKERS`, default `2`)
 - Supervisord (process manager)
-- Celery (background task queue)
+- Unified Celery (Worker + Beat)
 - Cloudflare Tunnel support
 
 ---
@@ -138,33 +139,27 @@ For detailed notification settings and Celery documentation, see [CELERY.md](CEL
 ## Architecture
 
 ```
-┌─────────────────┐
-│  Web Browser    │ ← Users access via HTTPS
-└────────┬────────┘
+┌──────────────────┐
+│   Web Browser    │ ← Users access via HTTPS
+└────────┬─────────┘
          │
     ┌────▼────┐
-    │ Daphne  │ ← ASGI server (HTTP + WebSocket)
-    │  :8000  │
+    │  Nginx  │ ← Reverse proxy (:8000, direct /static/ + gzip_static)
     └────┬────┘
-         │
-┌────────▼────────┐
-│ Django App      │ ← Business logic & models
-│ (Channels)      │
-└────┬─────┬──────┘
-     │     │
-┌────▼──┐ ┌▼─────┐
-│ Postgres│ Redis │ ← Database & Channel Layer
-└─────────┘└──────┘
-     │         │
-     │    ┌────▼────┐
-     │    │  Celery │ ← Scheduled notifications
-     │    │  Worker │    (daily emails, etc.)
-     │    └─────────┘
-     │
-┌────▼─────┐
-│ Celery   │ ← Task scheduler (runs at midnight)
-│   Beat   │
-└──────────┘
+         │ least_conn (HTTP + WebSocket)
+  ┌──────┴──────────────┐
+  │ Daphne Workers      │ ← ASGI pool (127.0.0.1:8001..800N, default 2)
+  │ (Django / Channels) │
+  └──────┬──────┬───────┘
+         │      │
+┌────────▼──┐ ┌─▼──────────────────────────────┐
+│ Postgres/ │ │ Redis                          │ ← Channel Layer, Cache/Sessions & Celery broker
+│  SQLite   │ └──────────────┬─────────────────┘
+└───────────┘                │
+                   ┌─────────▼─────────┐
+                   │  Celery (unified) │ ← Worker + Beat (--pool=solo --concurrency=1)
+                   │  emails / sync    │    (daily emails, Amazon sync, async tasks)
+                   └───────────────────┘
 ```
 
 ---

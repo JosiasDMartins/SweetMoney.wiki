@@ -73,10 +73,12 @@ REDIS_PORT=6379
 REDIS_PASSWORD=change-this-redis-password
 
 # ----------------------------------------------------------------------------
-# STARTUP AUTOMATION
+# STARTUP AUTOMATION & SCALING
 # ----------------------------------------------------------------------------
 AUTO_MIGRATE=true
 AUTO_COLLECTSTATIC=true
+# Number of Daphne worker processes behind Nginx (1-8, default: 2)
+DAPHNE_WORKERS=2
 ```
 
 **⚠️ IMPORTANT - Change these values:**
@@ -119,32 +121,34 @@ services:
       timeout: 5s
       retries: 5
 
-  # Redis (required for production WebSocket scaling)
+  # Redis (Channel Layer, Cache/Sessions & Celery broker)
   redis:
     container_name: sweetmoney-redis
     image: redis:7-alpine
     restart: unless-stopped
 
-    volumes:
-      - ./redis-data:/data
-
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then
+        exec redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_PASSWORD";
+      else
+        exec redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru;
+      fi'
 
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
-      interval: 10s
+      test: ["CMD-SHELL", 'if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi']
+      interval: 15s
       timeout: 3s
       retries: 5
 
   # SweetMoney Application
   sweetmoney:
     container_name: sweetmoney
-    image: josiasdmartins/sweetmoney:latest-amd64  # or latest-arm64 for Raspberry Pi
+    image: josiasdmartins/sweetmoney:latest  # multi-arch (amd64 + arm64)
     pull_policy: always
     restart: unless-stopped
 
     ports:
-      - "8000:8000"  # HTTP + WebSocket (Daphne handles both)
+      - "8000:8000"  # HTTP + WebSocket (Nginx -> multi-worker Daphne)
 
     env_file:
       - .env
@@ -160,9 +164,9 @@ services:
         condition: service_healthy
 
     healthcheck:
-      test: ["CMD", "python", "/app/healthcheck.py"]
-      interval: 30s
-      timeout: 10s
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8000"]
+      interval: 60s
+      timeout: 5s
       start_period: 60s
       retries: 3
 ```
@@ -193,10 +197,12 @@ REDIS_PORT=6379
 REDIS_PASSWORD=change-this-redis-password
 
 # ----------------------------------------------------------------------------
-# STARTUP AUTOMATION
+# STARTUP AUTOMATION & SCALING
 # ----------------------------------------------------------------------------
 AUTO_MIGRATE=true
 AUTO_COLLECTSTATIC=true
+# Number of Daphne worker processes behind Nginx (1-8, default: 2)
+DAPHNE_WORKERS=2
 ```
 
 **2. Use this simplified `docker-compose.yml`:**
@@ -209,26 +215,28 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
 
-    volumes:
-      - ./redis-data:/data
-
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then
+        exec redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_PASSWORD";
+      else
+        exec redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru;
+      fi'
 
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
-      interval: 10s
+      test: ["CMD-SHELL", 'if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi']
+      interval: 15s
       timeout: 3s
       retries: 5
 
   # SweetMoney Application
   sweetmoney:
     container_name: sweetmoney
-    image: josiasdmartins/sweetmoney:latest-amd64
+    image: josiasdmartins/sweetmoney:latest  # multi-arch (amd64 + arm64)
     pull_policy: always
     restart: unless-stopped
 
     ports:
-      - "8000:8000"  # HTTP + WebSocket
+      - "8000:8000"  # HTTP + WebSocket (Nginx -> multi-worker Daphne)
 
     env_file:
       - .env
@@ -241,6 +249,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8000"]
+      interval: 60s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
 ```
 
 **When to use SQLite vs PostgreSQL:**
